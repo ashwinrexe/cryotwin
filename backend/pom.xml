@@ -12,6 +12,8 @@
   <version>0.0.1-SNAPSHOT</version>
   <properties>
     <java.version>21</java.version>
+    <!-- H2 2.4.240 breaks IN checks when Hikari retires the schema connection. -->
+    <h2.version>2.5.252</h2.version>
   </properties>
   <dependencies>
     <dependency>

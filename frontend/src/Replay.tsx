@@ -5,6 +5,16 @@ import { history, type Replay, type Incident } from './telemetry'
 export const utc = (instant: string) => instant.slice(11,19)
 const inputTime = (ms: number) => new Date(ms).toISOString().slice(0,19)
 
+function incidentAt(event: Incident, time: number): Incident {
+  const warning = event.escalatedAt && Date.parse(event.escalatedAt) > time
+  const ack = warning ? event.warningAcknowledgedAt : event.acknowledgedAt
+  const state = event.resolvedAt && Date.parse(event.resolvedAt) <= time ? 'RESOLVED'
+    : ack && Date.parse(ack) <= time ? 'ACKNOWLEDGED' : 'OPEN'
+  return warning
+    ? { ...event, state, severity: 'WARNING', message: event.warningMessage ?? event.message, acknowledgedAt: ack }
+    : { ...event, state }
+}
+
 export function useReplay() {
   const [record, setRecord] = useState<Replay>()
   const [index, setIndex] = useState(0)
@@ -72,9 +82,7 @@ export function useReplay() {
     const time = Date.parse(frame.recordedAt)
     for (const event of record.incidents) {
       if (Date.parse(event.createdAt) > time) continue
-      const state = event.resolvedAt && Date.parse(event.resolvedAt) <= time ? 'RESOLVED'
-        : event.acknowledgedAt && Date.parse(event.acknowledgedAt) <= time ? 'ACKNOWLEDGED' : 'OPEN'
-      incidents.push({ ...event, state })
+      incidents.push(incidentAt(event, time))
     }
     incidents.reverse()
   }
@@ -90,11 +98,16 @@ export function ReplayBar({ replay: r }: { replay: ReturnType<typeof useReplay> 
     if (!r.record?.frames.length) return []
     const { frames, incidents } = r.record
     const times = frames.map(f => Date.parse(f.recordedAt))
-    // API markers and frames are chronological. Multiple sensors can trip on the same tick.
+    // Both the initial breach and escalation can be visited directly.
+    const transitions = incidents.flatMap(event => {
+      const start = Date.parse(event.createdAt)
+      const entries = [{ start, incident: incidentAt(event, start) }]
+      if (event.escalatedAt) entries.push({ start: Date.parse(event.escalatedAt), incident: event })
+      return entries
+    }).sort((a,b) => a.start - b.start)
     const groups = new Map<number, Incident[]>()
     let at = 0
-    for (const incident of incidents) {
-      const start = Date.parse(incident.createdAt)
+    for (const { start, incident } of transitions) {
       if (start < times[0]) continue
       while (at < times.length && times[at] < start) at++
       if (at === times.length) break

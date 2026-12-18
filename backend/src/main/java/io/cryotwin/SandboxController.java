@@ -110,6 +110,17 @@ class SandboxController {
         var zone = store.require(Zone.class, input.zoneId());
         if (store.faults().stream().anyMatch(f -> f.zone.getId().equals(zone.id) && f.faultType == input.faultType()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Fault already active in zone");
+        SensorType required = switch (input.faultType()) {
+            case COOLING_FAILURE -> SensorType.COMPRESSOR;
+            case DOOR_STUCK_OPEN -> SensorType.DOOR;
+            case POWER_SPIKE -> SensorType.POWER;
+            case PACKET_DROP -> null;
+        };
+        if (store.sensors().stream().noneMatch(s -> s.zone.getId().equals(zone.id)
+                && (required == null || s.sensorType == required))) {
+            String target = required == null ? "sensor" : required.name().toLowerCase(Locale.ROOT) + " sensor";
+            throw new IllegalArgumentException("Choose a zone with a " + target + ".");
+        }
         var now = Instant.now();
         var f = new FaultScenario(zone, input.faultType(), Objects.requireNonNullElse(input.severity(),
                 Severity.CRITICAL), now, true);

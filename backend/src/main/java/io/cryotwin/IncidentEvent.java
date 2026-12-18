@@ -24,6 +24,9 @@ public class IncidentEvent extends BaseEntity {
     Instant createdAt;
     Instant acknowledgedAt;
     Instant resolvedAt;
+    Instant escalatedAt;
+    String warningMessage;
+    Instant warningAcknowledgedAt;
 
     protected IncidentEvent() {}
 

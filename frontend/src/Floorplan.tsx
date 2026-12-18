@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus, Layers3, Maximize2, Minimize2, TriangleAlert } from 'lucide-react'
 import { Blueprint } from './Blueprint'
 import { format, instruments, zoneIcons } from './model'
@@ -16,8 +16,18 @@ type Props = {
 }
 export function Floorplan({ data, readings, selected, select, replay, disabled, kind, change, place }: Props) {
   const [expanded, setExpanded] = useState(false)
-  return <section className={'panel map flex flex-col ' + (expanded ? 'expanded' : '')}
-    onKeyDown={e => { if (e.key === 'Escape') { change(); setExpanded(false) } }}>
+  useEffect(() => {
+    if (!expanded && !kind) return
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return
+      change()
+      setExpanded(false)
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [expanded, kind, change])
+
+  return <section className={'panel map flex flex-col ' + (expanded ? 'expanded' : '')}>
     <div className="panel-head">
       <Layers3/> Warehouse floorplan
       <div className="ml-auto"/>

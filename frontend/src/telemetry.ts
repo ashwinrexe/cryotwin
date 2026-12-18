@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export type Kind = 'TEMP' | 'DOOR' | 'POWER' | 'COMPRESSOR' | 'HUMIDITY'
 export type Status = 'NORMAL' | 'WARNING' | 'CRITICAL' | 'OFFLINE'
@@ -17,10 +17,11 @@ export type Reading = { sensorId: number; value: number | null; status: Status; 
 export type Incident = {
   id: number; zoneId: number; sensorId: number; message: string
   severity: 'WARNING' | 'CRITICAL'; state: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED'
+  escalatedAt: string | null; warningMessage: string | null; warningAcknowledgedAt: string | null
   createdAt: string; acknowledgedAt: string | null; resolvedAt: string | null
 }
 export type Frame = { recordedAt: string; readings: Reading[] }
-export type Replay = { frames: Frame[]; incidents: Incident[] }
+export type Replay = { frames: Frame[]; incidents: Incident[]; configurations?: { recordedAt: string; sensor: Sensor; estimated: boolean }[] }
 
 export function history(from: Date, to: Date, signal?: AbortSignal) {
   const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })
@@ -59,6 +60,12 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
 }
 
 export function useTelemetry() {
+  const channel = useRef<BroadcastChannel | null>(null)
+  const revision = useRef(0)
+  function notifyPeers() {
+    revision.current++
+    channel.current?.postMessage('changed')
+  }
   const [data, setData] = useState<Sandbox>()
   const [frames, setFrames] = useState<Frame[]>([])
   const [connected, setConnected] = useState(false)
@@ -84,6 +91,7 @@ export function useTelemetry() {
         const snapshot = await request<Sandbox>('sandbox', undefined,
           AbortSignal.any([abort.signal, AbortSignal.timeout(75000)]))
         if (disposed) return
+        revision.current++
         setData(snapshot)
         const ws = socket = new WebSocket(socketUrl)
         const now = new Date()
@@ -108,6 +116,7 @@ export function useTelemetry() {
             const tick: Tick = JSON.parse(event.data)
             const { readings, activeFaults, control } = tick
             if (!Array.isArray(readings) || !Array.isArray(activeFaults) || !control) throw Error()
+            if (tick.incidents.length) revision.current++
             setData(old => old && ({
               ...old, incidents: mergeIncidents(old.incidents, tick.incidents), activeFaults, control, readings: control.paused ? old.readings : readings,
             }))
@@ -126,25 +135,32 @@ export function useTelemetry() {
         retry()
       }
     }
-    // Acknowledgements from other browsers are REST-only. Reconcile the shared feed
-    // without overwriting changes received on the socket while a fetch is in flight.
-    const refresh = window.setInterval(async () => {
-      if (socket?.readyState !== WebSocket.OPEN || document.hidden) return
-      const started = Date.now()
+    // Sensor edits and acknowledgements do not appear in the tick payload.
+    // Refresh immediately across tabs and periodically for other clients.
+    async function reconcile() {
+      if (socket?.readyState !== WebSocket.OPEN) return
+      const sequence = ++revision.current
       try {
-        const events = await request<Incident[]>('incidents', undefined,
-          AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]))
-        if (disposed) return
-        setData(old => {
-          if (!old) return old
-          const newer = old.incidents.filter(e =>
-            Date.parse(e.resolvedAt ?? e.acknowledgedAt ?? e.createdAt) >= started)
-          return { ...old, incidents: mergeIncidents(events, newer) }
-        })
+        const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(10000)])
+        const [sensors, incidents] = await Promise.all([
+          request<Sensor[]>('sensors', undefined, signal),
+          request<Incident[]>('incidents', undefined, signal),
+        ])
+        // A local edit or a newer incident tick supersedes an in-flight read.
+        if (disposed || sequence !== revision.current) return
+        setData(old => old && ({ ...old, sensors, incidents }))
       } catch {
         // Keep streaming committed changes and retry on the next interval.
       }
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel.current = new BroadcastChannel('cryotwin:' + base)
+      channel.current.onmessage = reconcile
+    }
+    const refresh = window.setInterval(() => {
+      if (!document.hidden) void reconcile()
     }, 30000)
+    window.addEventListener('focus', reconcile)
     function offline() {
       setConnected(false)
       socket?.close()
@@ -154,6 +170,8 @@ export function useTelemetry() {
     return () => {
       window.removeEventListener('offline', offline)
       window.clearInterval(refresh)
+      window.removeEventListener('focus', reconcile)
+      channel.current?.close()
       disposed = true
       abort.abort()
       window.clearTimeout(timer)
@@ -161,5 +179,5 @@ export function useTelemetry() {
     }
   }, [])
 
-  return { data, setData, frames, connected, lastTick }
+  return { data, setData, notifyPeers, frames, connected, lastTick }
 }

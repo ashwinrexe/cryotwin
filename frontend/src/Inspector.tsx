@@ -55,7 +55,7 @@ export function Inspector({ data, zone, sensorId, frames, replay, disabled, sele
           <div className="trend"><Suspense fallback={<small>Loading chart…</small>}>
             <Trend frames={frames} sensor={sensor}/>
           </Suspense></div>
-          {replay ? <small>Current limits · Warning {sensor.warningThreshold} / Critical {sensor.criticalThreshold} {sensor.unit}</small>
+          {replay ? <small>Replay limits · Warning {sensor.warningThreshold} / Critical {sensor.criticalThreshold} {sensor.unit}</small>
             : <Thresholds key={[sensor.id,sensor.warningThreshold,sensor.criticalThreshold].join(':')}
                 sensor={sensor} save={limits => save(sensor, limits)} disabled={disabled}/>}
         </> : <small>No sensors in this zone.</small>}

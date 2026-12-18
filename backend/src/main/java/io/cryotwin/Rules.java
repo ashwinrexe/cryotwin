@@ -63,6 +63,9 @@ final class Rules {
         Severity severity = target == WARNING ? Severity.WARNING : Severity.CRITICAL;
         if (existing != null) {
             if (existing.severity == severity || severity == Severity.WARNING) return new Result(next, changes);
+            existing.escalatedAt = now;
+            existing.warningMessage = existing.message;
+            existing.warningAcknowledgedAt = existing.acknowledgedAt;
             existing.severity = severity;
             existing.triggeredValue = value;
             existing.message = message(s, stalled);

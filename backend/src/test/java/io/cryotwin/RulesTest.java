@@ -28,10 +28,18 @@ class RulesTest {
         tick(-16.0);
         assertThat(events).isEmpty();
         assertThat(tick(-16.0).getFirst().severity).isEqualTo(Severity.WARNING);
+        var warning = events.getFirst();
+        warning.state = IncidentState.ACKNOWLEDGED;
+        warning.acknowledgedAt = Instant.now();
         tick(-12.0);
         tick(-12.0);
         assertThat(sensor.status).isEqualTo(SensorStatus.WARNING);
         assertThat(tick(-12.0).getFirst().severity).isEqualTo(Severity.CRITICAL);
+        assertThat(warning.escalatedAt).isNotNull();
+        assertThat(warning.warningAcknowledgedAt).isNotNull();
+        assertThat(warning.warningMessage).contains("warning");
+        assertThat(warning.state).isEqualTo(IncidentState.OPEN);
+        assertThat(warning.acknowledgedAt).isNull();
         assertThat(tick(-12.0)).isEmpty();
         assertThat(events).hasSize(1);
     }

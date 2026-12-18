@@ -83,3 +83,14 @@ alter table telemetry_readings add column if not exists status varchar(32) defau
 alter table fault_scenarios add column if not exists expires_at timestamp with time zone;
 -- A retired sensor releases its tile while retaining foreign keys for replay.
 alter table sensors alter column grid_x drop not null;
+
+-- An escalation reopens the same incident. Keep the warning phase for replay.
+alter table incident_events add column if not exists escalated_at timestamp with time zone;
+alter table incident_events add column if not exists warning_message varchar(255);
+alter table incident_events add column if not exists warning_acknowledged_at timestamp with time zone;
+
+alter table telemetry_readings add column if not exists recorded_x integer;
+alter table telemetry_readings add column if not exists recorded_y integer;
+alter table telemetry_readings add column if not exists recorded_label varchar(255);
+alter table telemetry_readings add column if not exists recorded_warning double precision;
+alter table telemetry_readings add column if not exists recorded_critical double precision;

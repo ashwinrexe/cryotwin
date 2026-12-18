@@ -74,7 +74,7 @@ class HistoryController {
             throw new IllegalArgumentException("Choose an increasing window of at most one hour");
         if (zoneId != null) store.require(Zone.class, zoneId);
         var samples = store.em.createQuery("""
-                from TelemetryReading r where r.recordedAt between :start and :end
+                from TelemetryReading r join fetch r.sensor where r.recordedAt between :start and :end
                 """ + (zoneId == null ? "" : " and r.sensor.zone.id = :zone")
                 + " order by r.recordedAt, r.sensor.id", TelemetryReading.class)
                 .setParameter("start", from).setParameter("end", to);
@@ -88,10 +88,28 @@ class HistoryController {
             markers.setParameter("zone", zoneId);
         }
         var frames = new LinkedHashMap<Instant, List<Sample>>();
+        // Send configuration changes only. Per-tick status lives in the samples.
+        var configurations = new ArrayList<Configuration>();
+        var previous = new HashMap<Long, Configuration>();
         try (var stream = samples.getResultStream()) {
-            stream.forEach(r -> frames.computeIfAbsent(r.recordedAt, key -> new ArrayList<>()).add(new Sample(r)));
+            stream.forEach(r -> {
+                frames.computeIfAbsent(r.recordedAt, key -> new ArrayList<>()).add(new Sample(r));
+                var s = r.sensor;
+                boolean legacy = r.recordedX == null;
+                var device = new Device(s.id, s.zone.getId(), legacy ? s.label : r.recordedLabel, s.sensorType,
+                        legacy ? Objects.requireNonNullElse(s.gridX, 0) : r.recordedX,
+                        legacy ? s.gridY : r.recordedY,
+                        legacy ? s.warningThreshold : r.recordedWarning,
+                        legacy ? s.criticalThreshold : r.recordedCritical, s.unit, SensorStatus.NORMAL);
+                var prior = previous.get(s.id);
+                if (prior == null || prior.estimated() != legacy || !device.equals(prior.sensor())) {
+                    var version = new Configuration(r.recordedAt, device, legacy);
+                    configurations.add(version);
+                    previous.put(s.id, version);
+                }
+            });
         }
         return new Replay(frames.entrySet().stream().map(e -> new Frame(e.getKey(), e.getValue())).toList(),
-                markers.getResultList().stream().map(Incident::new).toList());
+                markers.getResultList().stream().map(Incident::new).toList(), configurations);
     }
 }

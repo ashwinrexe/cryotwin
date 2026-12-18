@@ -29,3 +29,7 @@ coverage/
 .npmrc
 incidents.csv
 cryotwin-incidents*.csv
+
+# Playwright
+test-results/
+playwright-report/

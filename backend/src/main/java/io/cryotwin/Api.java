@@ -37,17 +37,20 @@ final class Api {
     }
     record Incident(Long id, Long zoneId, Long sensorId, Long faultScenarioId, Severity severity,
                     IncidentState state, String message, Double triggeredValue, Instant createdAt,
-                    Instant acknowledgedAt, Instant resolvedAt) {
+                    Instant acknowledgedAt, Instant resolvedAt, Instant escalatedAt,
+                    String warningMessage, Instant warningAcknowledgedAt) {
         Incident(IncidentEvent e) {
             this(e.id, e.zone.getId(), e.sensor.getId(), e.faultScenario == null ? null : e.faultScenario.getId(),
-                    e.severity, e.state, e.message, e.triggeredValue, e.createdAt, e.acknowledgedAt, e.resolvedAt);
+                    e.severity, e.state, e.message, e.triggeredValue, e.createdAt, e.acknowledgedAt, e.resolvedAt,
+                    e.escalatedAt, e.warningMessage, e.warningAcknowledgedAt);
         }
     }
     record Sample(Long sensorId, Double value, SensorStatus status, boolean dropped, FaultType faultContext) {
         Sample(TelemetryReading r) { this(r.sensor.getId(), r.value, r.status, r.isDropped, r.faultContext); }
     }
     record Frame(Instant recordedAt, List<Sample> readings) {}
-    record Replay(List<Frame> frames, List<Incident> incidents) {}
+    record Configuration(Instant recordedAt, Device sensor, boolean estimated) {}
+    record Replay(List<Frame> frames, List<Incident> incidents, List<Configuration> configurations) {}
     record Tick(Instant recordedAt, Control control, List<Sample> readings, List<Incident> incidents,
                 List<Fault> activeFaults) {}
     record Sandbox(Plan floorplan, List<Area> zones, List<Device> sensors, List<Fault> activeFaults,

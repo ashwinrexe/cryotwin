@@ -17,6 +17,8 @@ flowchart LR
   Engine <--> DB[("PostgreSQL<br/>H2 in dev")]
 ```
 
+Cooling failure, door stuck open and power spike require a compressor, door or power sensor respectively. Packet drop requires any active sensor in the zone.
+
 Spring writes a batch of readings and incident changes in one transaction each second, then broadcasts the committed snapshot. A stuck door raises heat, humidity and compressor load. Cooling failure stalls the compressor and warms neighboring zones. Power spikes breach electrical limits. Packet loss produces missing readings and an offline state.
 
 ## Local development
@@ -68,6 +70,8 @@ curl -fsS http://localhost:8080/api/incidents/export.csv -o incidents.csv
 ./scripts/smoke.sh --fault
 ```
 
+Run the browser regression suite with `cd frontend && npm run test:e2e` after `npm ci`. It uses installed Google Chrome and starts its own Vite and H2 services on ports 5174 and 18767. Leave both ports free. The tests exercise live controls, all four fault types, placement, threshold edits, CSV downloads, reconnects, and replay.
+
 The Bash script requires curl and jq. The default run is read-only. Use `--fault` on an unpaused test sandbox with no active faults. It injects a temporary power spike, acknowledges the resulting incident, clears that fault, and checks recovery and replay. The incident remains in history. Set `API_URL=http://localhost:5173` for the Compose proxy or use the Render HTTPS origin for a deployed check.
 
 ## API
@@ -83,7 +87,7 @@ The Bash script requires curl and jq. The default run is read-only. Use `--fault
 | POST | `/api/faults/{id}/clear`, `/api/faults/clear-all` | Stop one or all faults |
 | GET | `/api/incidents`, `/api/incidents/export.csv` | JSON or CSV with optional `state` and `severity` filters |
 | POST | `/api/incidents/{id}/acknowledge` | Acknowledge an open alert |
-| GET | `/api/replay?from=…&to=…&zoneId=…` | Ordered frames and overlapping incidents. Use ISO-8601 timestamps up to one hour apart. Omit `zoneId` for all zones. |
+| GET | `/api/replay?from=…&to=…&zoneId=…` | Ordered frames, sensor configuration changes and overlapping incidents. Use ISO-8601 timestamps up to one hour apart. Omit `zoneId` for all zones. |
 | WS | `/ws/telemetry` | JSON snapshots with control state, readings, incident changes and active faults |
 
 Sensor coordinates are zero-based within a zone. Choose `COOLING_FAILURE`, `DOOR_STUCK_OPEN`, `POWER_SPIKE` or `PACKET_DROP`. Speed advances the physics per tick. Fault expiry follows wall time even while paused.
@@ -124,6 +128,6 @@ Deploy, then replace Render's `CORS_ALLOWED_ORIGINS` with the exact Vercel produ
 
 - **WebSocket vs SSE.** SSE could handle this one-way stream with built-in retries. A plain JSON socket leaves room for bidirectional controls. Today REST handles mutations. A 12-second watchdog detects stalls, retries back off from 1 to 30 seconds, and reconnects fetch a fresh snapshot. Slow clients can miss ticks.
 - **Alert noise.** Three consecutive breaches delay detection but suppress spikes. Events deduplicate by sensor and fault context. Escalation updates the existing event. A safety margin below warning prevents repeated reopening during recovery.
-- **Bounded telemetry.** Minute-wise cleanup keeps roughly 57,600 readings per hour at 16 sensors. Incident and fault records persist separately. Replay uses recorded statuses and current threshold lines. In-memory physics and breach counters reset on restart.
+- **Bounded telemetry.** Minute-wise cleanup keeps roughly 57,600 readings per hour at 16 sensors. Incident and fault records persist separately. Replay uses recorded statuses, labels, positions and thresholds, including retired devices. Older rows without snapshots use estimated metadata until they expire. In-memory physics and breach counters reset on restart.
 - **Shared sandbox.** Everyone can change the same simulation. CORS controls browser origins only. Use synthetic data, isolate the database and add quotas or per-visitor sessions before exposing a high-traffic demo.
 - **At 10,000 sensors.** One reading per second yields 36 million rows per hour. Per-row inserts, a single scheduler, full snapshots and browser rendering become bottlenecks. Partition workers by facility, batch writes into time partitions, stream subscribed deltas, and downsample long chart windows.

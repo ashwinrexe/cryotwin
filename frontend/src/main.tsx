@@ -16,13 +16,26 @@ import './styles.css'
 import './dashboard.css'
 
 function App() {
-  const { data: live, setData, connected, lastTick, frames } = useTelemetry()
+  const { data: live, setData, notifyPeers, connected, lastTick, frames } = useTelemetry()
   const replay = useReplay()
   const [snapshot, setSnapshot] = useState<Sandbox>()
   const historical = !!replay.record
+  const devices = new Map<number, Sensor>()
+  const estimated = new Set<number>()
+  if (replay.frame) {
+    for (const config of replay.record?.configurations ?? []) {
+      if (Date.parse(config.recordedAt) > Date.parse(replay.frame.recordedAt)) break
+      devices.set(config.sensor.id, config.sensor)
+      if (config.estimated) estimated.add(config.sensor.id)
+      else estimated.delete(config.sensor.id)
+    }
+  }
   const data = historical && snapshot ? {
     ...snapshot, readings: replay.frame?.readings ?? [], incidents: replay.incidents, activeFaults: [],
-    sensors: snapshot.sensors.filter(s => replay.frame?.readings.some(r => r.sensorId === s.id)),
+    sensors: replay.frame?.readings.flatMap(r => {
+      const sensor = devices.get(r.sensorId) ?? snapshot.sensors.find(s => s.id === r.sensorId)
+      return sensor ? [{ ...sensor, status: r.status }] : []
+    }) ?? [],
   } : live
   const [zoneId, setZoneId] = useState<number>()
   const [sensorId, setSensorId] = useState<number>()
@@ -68,15 +81,20 @@ function App() {
   const inject = (input: Injection) => run(async () => {
     const fault = await request<Fault>('faults/inject', input)
     setData(old => old && ({ ...old, activeFaults: [...old.activeFaults.filter(f => f.id !== fault.id), fault] }))
-    select(input.zoneId)
+    const target = { COOLING_FAILURE: 'COMPRESSOR', DOOR_STUCK_OPEN: 'DOOR',
+      POWER_SPIKE: 'POWER', PACKET_DROP: 'TEMP' }[input.faultType]
+    const affected = live?.sensors.find(s => s.zoneId === input.zoneId && s.sensorType === target)
+    select(input.zoneId, affected?.id)
     close()
   })
   const clear = (id?: number) => run(async () => {
-    await request(id ? 'faults/' + id + '/clear' : 'faults/clear-all', {})
-    setData(old => old && ({ ...old, activeFaults: old.activeFaults.filter(f => id && f.id !== id) }))
+    const result = await request<Fault | Fault[]>(id ? 'faults/' + id + '/clear' : 'faults/clear-all', {})
+    const cleared = new Set((Array.isArray(result) ? result : [result]).map(f => f.id))
+    setData(old => old && ({ ...old, activeFaults: old.activeFaults.filter(f => !cleared.has(f.id)) }))
   })
   const save = (s: Sensor, limits: Limits) => run(async () => {
     const saved = await request<Sensor>('sensors/' + s.id, limits, undefined, 'PATCH')
+    notifyPeers()
     setData(old => old && ({ ...old, sensors: old.sensors.map(item => item.id === s.id ? saved : item) }))
   })
   const place = (area: Zone, gridX: number, gridY: number) => run(async () => {
@@ -87,12 +105,14 @@ function App() {
       label: instruments[kind][1] + ' ' + (gridX + 1) + '–' + (gridY + 1),
       ...(match ? {warningThreshold: match.warningThreshold, criticalThreshold: match.criticalThreshold} : defaults(kind, area)),
     })
+    notifyPeers()
     setData(old => old && ({ ...old, sensors: [...old.sensors.filter(s => s.id !== sensor.id), sensor] }))
     setKind(undefined)
     select(area.id, sensor.id)
   })
   const acknowledge = (event: Incident) => run(async () => {
     const saved = await request<Incident>('incidents/' + event.id + '/acknowledge', {})
+    notifyPeers()
     setData(old => old && ({ ...old, incidents: mergeIncidents(old.incidents, [saved]) }))
   })
 
@@ -140,6 +160,8 @@ function App() {
           </div>}
         </div>
         <ReplayBar replay={replay}/>
+        {historical && data.sensors.some(s => estimated.has(s.id)) &&
+          <p role="status">Older readings use estimated sensor positions and limits.</p>}
         {!connected && !historical && <p className="notice" role="status">Reconnecting · Displaying last known readings</p>}
         {error && !dialog && <div className="notice flex justify-between" role="alert">{error}
           <button onClick={() => setError('')} aria-label="Dismiss error"><X/></button></div>}
@@ -160,7 +182,7 @@ function App() {
           <footer className="summary"><Radio/>{data.sensors.length} sensors <span>·</span> {data.zones.length} zones
             <span className="ml-auto">{historical ? 'Recorded telemetry' : paused ? 'Paused' : '1s refresh'}</span></footer>
         </>}
-        {dialog && <FaultDialog zoneId={zone.id} data={data} error={error} close={close} pending={disabled} submit={inject}/>}
+        {dialog && <FaultDialog zoneId={zone.id} data={data} error={error} close={close} pending={pending} connected={connected} resetError={() => setError('')} submit={inject}/>}
       </main>}
   </>
 }

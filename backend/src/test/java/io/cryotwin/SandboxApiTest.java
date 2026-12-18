@@ -1,5 +1,7 @@
 package io.cryotwin;
 
+import com.zaxxer.hikari.HikariDataSource;
+import java.sql.DriverManager;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Instant;
@@ -30,6 +32,19 @@ class SandboxApiTest {
         var res = client.send(req, HttpResponse.BodyHandlers.ofString());
         assertThat(res.statusCode()).as("%s %s", path, res.body()).isEqualTo(status);
         return res.body();
+    }
+
+    @Test
+    void coolingFailureSurvivesConnectionRotation(@Autowired HikariDataSource pool) throws Exception {
+        // Keep the in-memory database alive while retiring the schema creation session.
+        try (var keeper = DriverManager.getConnection(pool.getJdbcUrl(), pool.getUsername(), pool.getPassword())) {
+            pool.getHikariPoolMXBean().softEvictConnections();
+            var fault = json.readValue(request("POST", "faults/inject", """
+                    {"zoneId":1,"faultType":"COOLING_FAILURE"}
+                    """, 200), Api.Fault.class);
+            assertThat(fault.active()).isTrue();
+            request("POST", "faults/" + fault.id() + "/clear", "", 200);
+        }
     }
 
     @Test
@@ -91,6 +106,19 @@ class SandboxApiTest {
         request("GET", path, "", 404);
         request("POST", "simulation/control", "{\"speed\":3}", 400);
         request("POST", "faults/inject", "{}", 400);
+    }
+
+    @Test
+    void rejectsFaultsWithoutMatchingSensors() throws Exception {
+        request("POST", "faults/inject", """
+                {"zoneId":3,"faultType":"POWER_SPIKE"}
+                """, 400);
+        request("POST", "faults/inject", """
+                {"zoneId":3,"faultType":"COOLING_FAILURE"}
+                """, 400);
+        request("POST", "faults/inject", """
+                {"zoneId":4,"faultType":"DOOR_STUCK_OPEN"}
+                """, 400);
     }
 
     @Test

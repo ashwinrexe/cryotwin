@@ -14,6 +14,13 @@ public class TelemetryReading extends BaseEntity {
     @Enumerated(EnumType.STRING)
     FaultType faultContext;
     Instant recordedAt;
+    @Column(name = "recorded_x")
+    Integer recordedX;
+    @Column(name = "recorded_y")
+    Integer recordedY;
+    String recordedLabel;
+    Double recordedWarning;
+    Double recordedCritical;
     @Enumerated(EnumType.STRING)
     SensorStatus status;
 
@@ -21,6 +28,11 @@ public class TelemetryReading extends BaseEntity {
 
     TelemetryReading(Sensor sensor, Double value, FaultType faultContext, Instant recordedAt) {
         this.sensor = sensor;
+        recordedX = sensor.gridX;
+        recordedY = sensor.gridY;
+        recordedLabel = sensor.label;
+        recordedWarning = sensor.warningThreshold;
+        recordedCritical = sensor.criticalThreshold;
         this.status = sensor.status;
         this.value = value;
         this.isDropped = value == null;
