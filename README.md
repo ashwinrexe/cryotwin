@@ -96,6 +96,8 @@ Sensor coordinates are zero-based within a zone. Choose `COOLING_FAILURE`, `DOOR
 
 ### 1. Neon Free · PostgreSQL
 
+For local verification after Neon CLI setup, run `node scripts/neon-backend.mjs` from the repository root. It reads `DATABASE_URL_UNPOOLED` from the ignored `.env.local` and verifies the server certificate with Java’s trust store. Stop the local simulator before deploying another instance against that branch.
+
 Create a project near the intended Render region. In **Connect**, select the database and owner role. Copy the direct host, database name, role and password. Use the [JDBC connection format](https://neon.com/docs/guides/java) below. The role needs schema creation and alteration privileges on first startup.
 
 [Neon Free scales down after five idle minutes](https://neon.com/docs/introduction/scale-to-zero). The running simulator writes every second, so an active backend can keep the database awake. Watch compute and storage usage.

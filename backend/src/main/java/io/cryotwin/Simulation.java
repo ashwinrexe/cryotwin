@@ -73,6 +73,7 @@ class Simulation {
         var streaks = new HashMap<Long, Rules.Streak>();
         var readings = new ArrayList<Sample>();
         var changes = new ArrayList<Incident>();
+        var batch = new ArrayList<TelemetryReading>();
         var sensors = store.sensors();
         var open = store.active();
         for (var sensor : sensors) {
@@ -85,11 +86,40 @@ class Simulation {
             }
             var cause = signal.cause();
             var reading = new TelemetryReading(sensor, signal.value(), cause == null ? null : cause.faultType, now);
-            store.em.persist(reading);
+            batch.add(reading);
             readings.add(new Sample(reading));
         }
+        writeReadings(batch);
         publisher.publishEvent(new Completed(new State(climates, streaks, readings),
                 new Tick(now, settings, readings, changes, active)));
+    }
+
+    // Identity inserts normally require one round trip per sensor. We never need generated reading IDs.
+    private void writeReadings(List<TelemetryReading> batch) {
+        store.em.unwrap(org.hibernate.Session.class).doWork(connection -> {
+            try (var stmt = connection.prepareStatement("""
+                    insert into telemetry_readings
+                    (sensor_id, value, is_dropped, fault_context, recorded_at, status,
+                     recorded_x, recorded_y, recorded_label, recorded_warning, recorded_critical)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """)) {
+                for (var r : batch) {
+                    stmt.setLong(1, r.sensor.getId());
+                    stmt.setObject(2, r.value, java.sql.Types.DOUBLE);
+                    stmt.setBoolean(3, r.isDropped);
+                    stmt.setString(4, r.faultContext == null ? null : r.faultContext.name());
+                    stmt.setObject(5, r.recordedAt.atOffset(java.time.ZoneOffset.UTC));
+                    stmt.setString(6, r.status.name());
+                    stmt.setInt(7, r.recordedX);
+                    stmt.setInt(8, r.recordedY);
+                    stmt.setString(9, r.recordedLabel);
+                    stmt.setDouble(10, r.recordedWarning);
+                    stmt.setDouble(11, r.recordedCritical);
+                    stmt.addBatch();
+                }
+                stmt.executeBatch();
+            }
+        });
     }
 
     @TransactionalEventListener

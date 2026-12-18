@@ -33,3 +33,4 @@ cryotwin-incidents*.csv
 # Playwright
 test-results/
 playwright-report/
+.neon

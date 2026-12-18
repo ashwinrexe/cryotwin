@@ -2,6 +2,10 @@ server:
   address: 0.0.0.0
   port: ${PORT:8080}
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 2
   datasource:
     url: jdbc:postgresql://localhost:5432/${POSTGRES_DB:cryotwin}
     username: ${POSTGRES_USER:cryotwin}
