@@ -1,0 +1,26 @@
+server:
+  address: 0.0.0.0
+  port: ${PORT:8080}
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/${POSTGRES_DB:cryotwin}
+    username: ${POSTGRES_USER:cryotwin}
+    password: ${POSTGRES_PASSWORD:cryotwin}
+  sql:
+    init:
+      mode: always
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+cryotwin:
+  cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+  datasource:
+    url: jdbc:h2:mem:cryotwin;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE
+    username: sa
+    password: ""
